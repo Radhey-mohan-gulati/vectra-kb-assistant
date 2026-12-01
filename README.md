@@ -1,5 +1,10 @@
 # Vectra KB Assistant
 
+[![CI](https://github.com/Radhey-mohan-gulati/vectra-kb-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/Radhey-mohan-gulati/vectra-kb-assistant/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.13-blue)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.165-009688)
+![Pinecone](https://img.shields.io/badge/vector%20DB-Pinecone-5b7cff)
+
 An IT help-desk assistant for Vectra Logistics. Staff ask a question, and it answers **only from the IT knowledge base (KB)**, says **which article** the answer came from, and when the KB doesn't cover the question it **says so and suggests raising a ticket** instead of guessing.
 
 ```python

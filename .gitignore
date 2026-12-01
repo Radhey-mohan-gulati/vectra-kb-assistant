@@ -1,0 +1,15 @@
+# secrets
+.env
+
+# local data, caches, tools
+data/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.venv/
+.claude/
+
+# old eval reports (latest.md is kept)
+evals/results/report-*.md
+

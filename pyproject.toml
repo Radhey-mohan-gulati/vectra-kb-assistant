@@ -1,0 +1,19 @@
+[project]
+name = "vectra-kb-assistant"
+version = "1.1.0"
+description = "IT help-desk assistant that answers only from the knowledge base, with citations (RAG)."
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+# RUF001: we deliberately match curly apostrophes (I’m, can’t) the way real users and LLMs type them
+ignore = ["RUF001"]

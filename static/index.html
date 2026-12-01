@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vectra IT Help Desk</title>
+  <meta name="description" content="AI assistant that answers Vectra Logistics IT questions only from the knowledge base, with citations.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232347c7'/%3E%3Cpath d='M9 10l7 13 7-13' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script>
+    // apply the saved theme before first paint (no flash)
+    try { const t = localStorage.getItem("vectra-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 32 32"><path d="M9 10l7 13 7-13" /></svg>
+      </span>
+      <div>
+        <div class="brand-name">Vectra IT Help Desk</div>
+        <div class="brand-sub">AI assistant · answers only from the IT knowledge base</div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span class="status-pill" id="status-pill"><span class="dot"></span><span id="status-text">Connecting…</span></span>
+      <button class="icon-btn" id="theme-toggle" type="button" aria-label="Switch light / dark theme"></button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <main class="chat card" aria-label="Help desk chat">
+      <div class="chat-head">
+        <div>
+          <h1>Ask IT</h1>
+          <p>Every answer cites the article it came from. If the knowledge base doesn't cover it, I'll say so.</p>
+        </div>
+        <button class="ghost-btn" id="clear-btn" type="button" hidden>New chat</button>
+      </div>
+
+      <div class="thread" id="thread" aria-live="polite">
+        <section class="welcome" id="welcome">
+          <div class="welcome-icon" aria-hidden="true"></div>
+          <h2>How can IT help you today?</h2>
+          <p>Ask about passwords, VPN, email, tickets, warehouse devices, security or software.</p>
+          <div class="features">
+            <div class="feature"><span class="f-icon" data-icon="book"></span><div><strong>KB only</strong><span>Answers come only from official IT articles</span></div></div>
+            <div class="feature"><span class="f-icon" data-icon="link"></span><div><strong>Cited</strong><span>Shows which article every answer used</span></div></div>
+            <div class="feature"><span class="f-icon" data-icon="shield"></span><div><strong>Safe</strong><span>Says "not covered" instead of guessing</span></div></div>
+          </div>
+          <div class="welcome-chips" id="welcome-chips"></div>
+        </section>
+      </div>
+
+      <form class="composer" id="composer">
+        <div class="composer-box">
+          <textarea id="question" rows="1" maxlength="1000" placeholder="Ask an IT question… e.g. My account got locked" aria-label="Your question"></textarea>
+          <button class="send-btn" id="send-btn" type="submit" aria-label="Send question"></button>
+        </div>
+        <div class="composer-hint"><span>Enter to send · Shift + Enter for a new line · personal data is hidden before AI</span><span id="counter">0 / 1000</span></div>
+      </form>
+    </main>
+
+    <aside class="sidebar">
+      <section class="card side-card">
+        <h3>Try these</h3>
+        <div class="side-label">From the assessment brief</div>
+        <div class="sample-list" id="samples-brief"></div>
+        <div class="side-label">Tricky cases</div>
+        <div class="sample-list" id="samples-edge"></div>
+      </section>
+
+      <section class="card side-card">
+        <h3>How it works</h3>
+        <ol class="steps">
+          <li><strong>Hide personal data</strong><span>Email, phone, name and employee ID are masked</span></li>
+          <li><strong>Search the knowledge base</strong><span>Pinecone, current articles only (old and unverified ones are excluded)</span></li>
+          <li><strong>Relevance gate</strong><span>Nothing close enough means no answer, suggest a ticket</span></li>
+          <li><strong>AI writes the answer</strong><span>From the found articles only, as strict JSON</span></li>
+          <li><strong>Code double-checks</strong><span>Real citations, safe advice, no personal data</span></li>
+        </ol>
+      </section>
+
+      <section class="card side-card">
+        <h3>System</h3>
+        <dl class="sys" id="sys">
+          <div><dt>Vector database</dt><dd>–</dd></div>
+        </dl>
+        <a class="docs-link" href="/docs" target="_blank" rel="noopener">API docs (Swagger) →</a>
+      </section>
+    </aside>
+  </div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

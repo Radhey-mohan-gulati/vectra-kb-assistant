@@ -1,0 +1,37 @@
+# When an article in kb/ changes on main, reload the knowledge base into Pinecone:
+# new text is embedded again and retired articles are removed. Nobody has to remember a command.
+# Needs one repository secret: PINECONE_API_KEY.
+name: Reload knowledge base
+
+on:
+  push:
+    branches: [main]
+    paths: ["kb/**", "app/chunking.py", "app/documents.py", "app/embeddings.py", "app/ingest.py"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reindex
+
+jobs:
+  reindex:
+    runs-on: ubuntu-latest
+    env:
+      PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
+    steps:
+      # Skip instead of failing, because a red check would stop Render from deploying.
+      - name: Skip if the secret is missing
+        if: env.PINECONE_API_KEY == ''
+        run: echo "::warning::Articles were not reloaded. Add the PINECONE_API_KEY secret in Settings > Secrets and variables > Actions"
+      - uses: actions/checkout@v4
+        if: env.PINECONE_API_KEY != ''
+      - uses: actions/setup-python@v5
+        if: env.PINECONE_API_KEY != ''
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Reload the articles
+        if: env.PINECONE_API_KEY != ''
+        run: pip install -r requirements.txt && python -m app.ingest

@@ -14,6 +14,9 @@ The flow for every question:
        - unsafe advice (e.g. "turn off antivirus") is blocked
        - personal data is masked in the answer too
   7. Log the request without personal data.
+
+If the free AI quota is used up, step 5 quotes the closest KB section word for
+word instead, so the help desk keeps working without inventing anything.
 """
 
 import json
@@ -21,12 +24,12 @@ import logging
 import re
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 
 from app import prompts
 from app.config import Settings, get_settings
-from app.openai_client import LLMReplyError
+from app.llm import LLMReplyError, LLMUnavailableError
 from app.privacy import mask_pii
 from app.vector_store import Match
 
@@ -44,6 +47,7 @@ ASKS_FOR_SECRET = re.compile(
     r"\b(send|tell|give|share)\s+(me|us)\b[^.\n]{0,20}\b(password|otp)\b", re.IGNORECASE
 )
 P1_MENTION = re.compile(r"\bP1\b")
+P1_RULE = re.compile(r"^P1 tickets must .+$", re.MULTILINE)
 
 
 @dataclass
@@ -56,6 +60,8 @@ class AnswerResult:
     latency_ms: int = 0
     sources: list[dict] = field(default_factory=list)
     pii_masked: list[str] = field(default_factory=list)
+    model: str = ""  # which model wrote the answer ("" = no AI was called)
+    cached: bool = False
 
     def public(self) -> dict:
         """Exactly the shape the brief asks for."""
@@ -71,8 +77,13 @@ def is_unsafe(text: str) -> bool:
     return bool(ASKS_FOR_SECRET.search(text))
 
 
-def abstain(reason: str, message: str = prompts.NOT_COVERED) -> AnswerResult:
-    return AnswerResult(answer=message, citations=[], abstained=True, reason=reason)
+def abstain(reason: str, message: str = prompts.NOT_COVERED, model: str = "") -> AnswerResult:
+    return AnswerResult(answer=message, citations=[], abstained=True, reason=reason, model=model)
+
+
+# Temporary problems: never remembered, so the next try gets a fresh chance.
+NOT_CACHED = {"empty_question", "llm_reply_unusable", "quoted_from_kb", "ai_unavailable"}
+CACHE_SIZE = 500
 
 
 class Assistant:
@@ -82,12 +93,33 @@ class Assistant:
         self.embedder = embedder
         self.llm = llm
         # Many help-desk questions repeat word for word: reuse their embedding.
-        self._embed_one = lru_cache(maxsize=2048)(lambda text: tuple(self.embedder.embed([text])[0]))
+        self._embed_one = lru_cache(maxsize=2048)(lambda text: tuple(self.embedder.embed([text], "query")[0]))
+        # ... and the whole answer, so popular questions don't use up the free AI quota.
+        self._answers: dict[str, AnswerResult] = {}
+
+    def cached_answer(self, question: str) -> AnswerResult | None:
+        return self._answers.get(self._cache_key(mask_pii(question.strip())[0]))
+
+    @staticmethod
+    def _cache_key(masked: str) -> str:
+        return " ".join(masked.lower().split())
 
     def answer(self, question: str, request_id: str | None = None) -> AnswerResult:
         started = time.perf_counter()
         question = (question or "").strip()[: self.s.max_question_chars]
         masked, pii = mask_pii(question)
+
+        hit = self._answers.get(self._cache_key(masked))
+        if hit:
+            result = replace(
+                hit,
+                request_id=request_id or uuid.uuid4().hex[:12],
+                pii_masked=pii,
+                cached=True,
+                latency_ms=int((time.perf_counter() - started) * 1000),
+            )
+            self._log(result, masked)
+            return result
 
         matches: list[Match] = []
         context: list[Match] = []
@@ -107,6 +139,10 @@ class Assistant:
         result.pii_masked = pii
         result.sources = self._sources(matches, context)
         result.latency_ms = int((time.perf_counter() - started) * 1000)
+        if result.reason not in NOT_CACHED:
+            if len(self._answers) >= CACHE_SIZE:
+                self._answers.pop(next(iter(self._answers)))  # drop the oldest
+            self._answers[self._cache_key(masked)] = result
         self._log(result, masked)
         return result
 
@@ -128,7 +164,10 @@ class Assistant:
         except LLMReplyError as exc:
             log.warning("llm reply unusable: %s", exc)
             return abstain("llm_reply_unusable", prompts.NO_RELIABLE_ANSWER)
+        except LLMUnavailableError:
+            return self._quote_closest(context)
 
+        model = str(raw.get("model", ""))
         answer = str(raw.get("answer", "")).strip()
         retrieved_ids = {m.metadata.get("doc_id") for m in context}
         citations = list(dict.fromkeys(str(c).strip() for c in raw.get("citations") or []))
@@ -136,12 +175,35 @@ class Assistant:
 
         if raw.get("abstained"):
             usable = answer and "ticket" in answer.lower() and not is_unsafe(answer)
-            return abstain("model_abstained", mask_pii(answer if usable else prompts.NOT_COVERED)[0])
+            return abstain("model_abstained", mask_pii(answer if usable else prompts.NOT_COVERED)[0], model)
         if not answer or not citations:
-            return abstain("no_valid_citation")
+            return abstain("no_valid_citation", model=model)
         if is_unsafe(answer):
-            return abstain("unsafe_answer_blocked", prompts.UNSAFE_BLOCKED)
-        return AnswerResult(answer=mask_pii(answer)[0], citations=citations, abstained=False)
+            return abstain("unsafe_answer_blocked", prompts.UNSAFE_BLOCKED, model)
+        answer = self._with_p1_rule(answer, context)
+        return AnswerResult(answer=mask_pii(answer)[0], citations=citations, abstained=False, model=model)
+
+    def _with_p1_rule(self, answer: str, context: list[Match]) -> str:
+        """In an emergency people must also phone the desk. That is too important to depend on the
+        AI remembering it: if the number is missing from a P1 answer, add the policy's own sentence."""
+        if not P1_MENTION.search(answer):
+            return answer
+        policy = (m for m in context if m.metadata.get("doc_id") == self.s.escalation_doc_id)
+        rule = next((r[0] for m in policy if (r := P1_RULE.search(m.metadata.get("text", "")))), "")
+        missing = [n for n in re.findall(r"\d{4,}", rule) if n not in answer]
+        return f"{answer}\n\n{rule}" if missing else answer
+
+    def _quote_closest(self, context: list[Match]) -> AnswerResult:
+        """No AI available: show the closest KB section as it is, or abstain if it isn't close enough."""
+        best = context[0]
+        if best.score < self.s.quote_min_score:
+            return abstain("ai_unavailable", prompts.AI_UNAVAILABLE)
+        return AnswerResult(
+            answer=prompts.QUOTE_INTRO + "\n\n" + best.metadata.get("text", ""),
+            citations=[best.metadata.get("doc_id")],
+            abstained=False,
+            reason="quoted_from_kb",
+        )
 
     @staticmethod
     def _sources(matches: list[Match], context: list[Match]) -> list[dict]:
@@ -176,6 +238,8 @@ class Assistant:
                     "citations": result.citations,
                     "abstained": result.abstained,
                     "reason": result.reason,
+                    "model": result.model,
+                    "cached": result.cached,
                     "latency_ms": result.latency_ms,
                 }
             )
@@ -184,13 +248,13 @@ class Assistant:
 
 @lru_cache(maxsize=1)
 def get_assistant() -> Assistant:
-    """Build the real assistant once (OpenAI + vector store from .env)."""
-    from app.openai_client import OpenAIAnswerer, OpenAIEmbedder, make_client
+    """Build the real assistant once (Groq + Pinecone from .env)."""
+    from app.embeddings import PineconeEmbedder
+    from app.llm import GroqLLM
     from app.vector_store import get_vector_store
 
     s = get_settings()
-    client = make_client(s)
-    return Assistant(s, get_vector_store(s), OpenAIEmbedder(s, client), OpenAIAnswerer(s, client))
+    return Assistant(s, get_vector_store(s), PineconeEmbedder(s), GroqLLM(s))
 
 
 def answer(question: str) -> dict:

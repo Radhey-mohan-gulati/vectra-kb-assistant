@@ -3,7 +3,8 @@
 from types import SimpleNamespace
 
 from app.config import Settings
-from app.openai_client import LLMReplyError, OpenAIEmbedder
+from app.embeddings import PineconeEmbedder
+from app.llm import LLMReplyError, LLMUnavailableError
 from app.privacy import mask_pii
 from app.rag import is_unsafe
 from tests.conftest import FakeEmbedder, FakeLLM, make_assistant
@@ -100,6 +101,18 @@ def test_p1_situation_pulls_in_the_priority_policy(settings, store):
     assert any(s["doc_id"] == "KB-003" and s["note"] == "P1 policy" for s in r.sources)
 
 
+P1_QUESTION = "All label printers at the dock stopped at once, dispatch is blocked, paper jam"
+
+
+def test_p1_answer_always_says_to_phone_the_desk(settings, store):
+    forgot = {"answer": "Raise it as P1.", "citations": ["KB-005"], "abstained": False}
+    r = make_assistant(settings, store, FakeLLM(forgot)).answer(P1_QUESTION)
+    assert r.answer.startswith("Raise it as P1.") and "ext. 4357" in r.answer
+    remembered = {**forgot, "answer": "Raise it as P1 and phone ext. 4357."}
+    r = make_assistant(settings, store, FakeLLM(remembered)).answer(P1_QUESTION)
+    assert r.answer == remembered["answer"]  # not repeated
+
+
 def test_no_policy_attached_when_p1_not_mentioned(settings, store):
     llm = FakeLLM()
     make_assistant(settings, store, llm).answer("mailbox quota full outlook online archive")
@@ -157,12 +170,41 @@ def test_repeated_question_reuses_the_embedding(settings, store):
 def test_embeddings_are_sent_in_batches():
     calls = []
 
-    def create(model, input):
-        calls.append(len(input))
-        data = [SimpleNamespace(index=i, embedding=[0.0]) for i in range(len(input))]
-        return SimpleNamespace(data=data)
+    def embed(model, inputs, parameters):
+        calls.append((len(inputs), parameters["input_type"]))
+        return SimpleNamespace(data=[{"values": [0.0]} for _ in inputs])
 
-    client = SimpleNamespace(embeddings=SimpleNamespace(create=create))
-    s = Settings(_env_file=None, embedding_batch_size=100)
-    vectors = OpenAIEmbedder(s, client=client).embed(["x"] * 250)
-    assert len(vectors) == 250 and calls == [100, 100, 50]
+    client = SimpleNamespace(inference=SimpleNamespace(embed=embed))
+    s = Settings(_env_file=None, embedding_batch_size=96)
+    vectors = PineconeEmbedder(s, client=client).embed(["x"] * 200)
+    assert len(vectors) == 200
+    assert calls == [(96, "passage"), (96, "passage"), (8, "passage")]
+
+
+def test_repeated_question_reuses_the_whole_answer(settings, store):
+    llm = FakeLLM()
+    a = make_assistant(settings, store, llm)
+    first = a.answer("How long is my account locked?")
+    again = a.answer("  how long is my ACCOUNT locked? ")
+    assert len(llm.calls) == 1
+    assert again.cached and not first.cached
+    assert again.answer == first.answer and again.request_id != first.request_id
+
+
+# ---------- the free AI limit is reached ----------
+def test_ai_limit_quotes_the_kb_word_for_word(settings, store):
+    llm = FakeLLM(LLMUnavailableError("no model available"))
+    a = make_assistant(settings, store, llm)
+    r = a.answer("Accounts lock automatically after 5 failed sign-in attempts password reset account lockout")
+    assert not r.abstained and r.reason == "quoted_from_kb"
+    assert r.citations == ["KB-001"] and "30 minutes" in r.answer
+    llm.reply = None  # the AI is back: the temporary answer must not have been remembered
+    q = "Accounts lock automatically after 5 failed sign-in attempts password reset account lockout"
+    assert a.answer(q).reason == "answered"
+
+
+def test_ai_limit_with_a_weak_match_abstains(settings, store):
+    s = settings.model_copy(update={"quote_min_score": 0.99})
+    llm = FakeLLM(LLMUnavailableError("no model available"))
+    r = make_assistant(s, store, llm).answer("account locked password reset")
+    assert r.abstained and r.reason == "ai_unavailable" and "ticket" in r.answer.lower()

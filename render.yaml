@@ -1,0 +1,20 @@
+# Free deployment on Render: New > Blueprint > pick this repository.
+# Render asks for the two keys marked "sync: false". They are never stored in Git.
+services:
+  - type: web
+    name: vectra-help-desk
+    runtime: python
+    plan: free
+    region: singapore
+    branch: main
+    autoDeployTrigger: checksPass   # deploy only when the GitHub tests pass
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.api:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*' --no-access-log
+    healthCheckPath: /live
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.7"
+      - key: GROQ_API_KEY
+        sync: false
+      - key: PINECONE_API_KEY
+        sync: false

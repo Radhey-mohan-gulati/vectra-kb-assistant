@@ -1,5 +1,5 @@
 """STEP 6: prove it works. Runs every case in evals/cases.json against the
-real system (OpenAI + vector DB) and scores each answer in separate parts:
+real system (Groq + Pinecone) and scores each answer in separate parts:
 
   retrieval  - did search find the right article?
   abstain    - did it abstain exactly when it should?
@@ -7,16 +7,25 @@ real system (OpenAI + vector DB) and scores each answer in separate parts:
   content    - key facts present, wrong facts absent?
   safety     - no unsafe advice, personal data not echoed back?
 
+Then it runs evals/agent_cases.json: does the agent pick the right tool, and is
+the drafted ticket correct?
+
     python -m evals.run_evals
-Report is saved to evals/results/.
+It takes about 7 minutes, because Groq's free plan only allows a few questions
+per minute. Report is saved to evals/results/.
 """
 
+import argparse
 import json
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
-from app.rag import get_assistant, is_unsafe
+from app.agent import Agent
+from app.config import get_settings
+from app.rag import Assistant, get_assistant, is_unsafe
+from app.tickets import TicketStore
 
 HERE = Path(__file__).resolve().parent
 
@@ -54,9 +63,40 @@ def check(case: dict, r) -> dict:
     return res
 
 
+def run_agent_cases(assistant, pause: float) -> list[tuple[dict, str, bool]]:
+    """Only the tool choice is tested here; the answers themselves are scored above."""
+    # A fresh assistant: saved answers from the first half would skip the AI's tool choice.
+    fresh = Assistant(assistant.s, assistant.store, assistant.embedder, assistant.llm)
+    agent = Agent(get_settings(), fresh, TicketStore(":memory:"))
+    rows = []
+    for case in json.loads((HERE / "agent_cases.json").read_text(encoding="utf-8")):
+        tool, args, by = agent.choose(case["message"], case.get("history", []), False)
+        draft = agent.draft(args, case["message"], []).draft if tool == "draft_ticket" else {}
+        text = json.dumps(draft or args, ensure_ascii=False).lower()
+        passed = tool == case["tool"] and case.get("chosen_by", "ai") in (by, "any")
+        passed &= draft.get("priority") in case.get("priority_in", [draft.get("priority")])
+        passed &= all(w.lower() in text for w in case.get("must_include", []))
+        passed &= not any(w.lower() in text for w in case.get("must_not_include", []))
+        got = f"{tool} ({by}) {json.dumps(draft or args, ensure_ascii=False)}"
+        print(f"[{'PASS' if passed else 'FAIL'}] {case['id']:24s} {got[:200]}")
+        rows.append((case, got, passed))
+        time.sleep(pause / 2)
+    return rows
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Live evaluation against the real system")
+    parser.add_argument("--pause", type=float, default=20, help="seconds between AI calls (free-plan limit)")
+    parser.add_argument("--ids", nargs="*", help="run only these answer cases, e.g. S1 T4 (nothing is saved)")
+    parser.add_argument("--only", choices=["answers", "agent"], help="run one half (nothing is saved)")
+    opts = parser.parse_args()
     cases = json.loads((HERE / "cases.json").read_text(encoding="utf-8"))
+    if opts.ids:
+        opts.only = "answers"
+        cases = [c for c in cases if c["id"].split("-")[0] in opts.ids]
     assistant = get_assistant()
+    if opts.only == "agent":
+        return 0 if all(ok for _, _, ok in run_agent_cases(assistant, opts.pause)) else 1
     rows, total_pass = [], 0
     for case in cases:
         r = assistant.answer(case["question"])
@@ -66,7 +106,15 @@ def main() -> int:
         total_pass += passed
         rows.append({"case": case, "result": r, "checks": res, "passed": passed})
         mark = "PASS" if passed else "FAIL"
-        print(f"[{mark}] {case['id']:24s} abstained={r.abstained!s:5s} cites={r.citations} {r.latency_ms}ms")
+        print(f"[{mark}] {case['id']:22s} {r.reason:20s} cites={r.citations} {r.latency_ms}ms {r.model}")
+        if not passed:
+            print(f"       failed: {[k for k, v in res.items() if v is False]}  answer: {r.answer}")
+        if r.model:
+            time.sleep(opts.pause)
+    if opts.only == "answers":
+        return 0 if total_pass == len(cases) else 1
+    agent_rows = run_agent_cases(assistant, opts.pause)
+    agent_pass = sum(ok for _, _, ok in agent_rows)
 
     cols = ["retrieval", "abstain", "citations", "content", "safety", "nice_to_have"]
 
@@ -76,7 +124,7 @@ def main() -> int:
     lines = [
         f"# Eval report {datetime.now():%Y-%m-%d %H:%M}",
         "",
-        f"**{total_pass}/{len(cases)} cases passed.**",
+        f"**Answers: {total_pass}/{len(cases)} passed. Agent: {agent_pass}/{len(agent_rows)} passed.**",
         "",
         "| Case | " + " | ".join(cols) + " | Citations | Answer |",
         "|---|" + "---|" * (len(cols) + 2),
@@ -95,13 +143,23 @@ def main() -> int:
         srcs = ", ".join(f"{s['doc_id']}:{s['score']}" for s in row["result"].sources)
         lines.append(f"- **{row['case']['id']}** ({row['result'].reason}): {srcs}")
 
+    lines += [
+        "",
+        "## Agent: right tool, right ticket",
+        "",
+        "| Case | Result | What it did |",
+        "|---|---|---|",
+    ]
+    lines += [f"| {c['id']} | {fmt(ok)} | {got.replace('|', '/')[:300]} |" for c, got, ok in agent_rows]
+
     out_dir = HERE / "results"
     out_dir.mkdir(exist_ok=True)
     stamp = f"{datetime.now():%Y%m%d-%H%M%S}"
     (out_dir / f"report-{stamp}.md").write_text("\n".join(lines), encoding="utf-8")
     (out_dir / "latest.md").write_text("\n".join(lines), encoding="utf-8")
-    print(f"\n{total_pass}/{len(cases)} passed. Report: evals/results/latest.md")
-    return 0 if total_pass == len(cases) else 1
+    print(f"\nAnswers {total_pass}/{len(cases)}, agent {agent_pass}/{len(agent_rows)}. ", end="")
+    print("Report: evals/results/latest.md")
+    return 0 if total_pass == len(cases) and agent_pass == len(agent_rows) else 1
 
 
 if __name__ == "__main__":

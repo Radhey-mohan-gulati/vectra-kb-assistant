@@ -1,0 +1,10 @@
+# Free weekly check for outdated or unsafe packages. Updates arrive as one grouped pull request.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      python-packages:
+        patterns: ["*"]

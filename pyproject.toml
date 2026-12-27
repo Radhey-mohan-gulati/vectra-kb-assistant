@@ -1,7 +1,7 @@
 [project]
 name = "vectra-kb-assistant"
-version = "1.1.0"
-description = "IT help-desk assistant that answers only from the knowledge base, with citations (RAG)."
+version = "2.0.0"
+description = "IT help-desk agent: cited answers from the knowledge base only, and tickets a person confirms."
 requires-python = ">=3.11"
 
 [tool.pytest.ini_options]

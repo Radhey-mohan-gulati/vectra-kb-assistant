@@ -16,38 +16,36 @@ def _fail(msg: str) -> None:
     print(f"  FAIL  {msg}")
 
 
-def check_openai(s: Settings) -> bool:
-    if not s.openai_api_key:
-        _fail("OPENAI_API_KEY is empty in .env")
+def check_groq(s: Settings) -> bool:
+    if not s.groq_api_key:
+        _fail("GROQ_API_KEY is empty in .env")
         return False
     try:
-        from app.openai_client import OpenAIAnswerer, OpenAIEmbedder, make_client
+        from app.llm import GroqLLM
 
-        client = make_client(s)
-        dim = len(OpenAIEmbedder(s, client).embed(["test"])[0])
-        _ok(f"OpenAI embeddings work ({s.openai_embedding_model}, {dim} dimensions)")
-        reply = OpenAIAnswerer(s, client).generate(
-            "Reply with JSON. answer='pong', citations=[], abstained=false.", "ping"
-        )
-        _ok(f"OpenAI chat works ({s.openai_chat_model}) -> {reply.get('answer')!r}")
+        reply = GroqLLM(s).generate("Reply with JSON. answer='pong', citations=[], abstained=false.", "ping")
+        _ok(f"Groq works ({reply['model']}) -> {reply.get('answer')!r}")
         return True
     except Exception as exc:
-        _fail(f"OpenAI call failed: {type(exc).__name__}: {str(exc)[:200]}")
+        _fail(f"Groq call failed: {type(exc).__name__}: {str(exc)[:200]}")
         return False
 
 
-def check_vector_store(s: Settings) -> bool:
-    if s.vector_store == "local":
-        _ok(f"VECTOR_STORE=local ({s.local_index_path})")
-        return True
+def check_pinecone(s: Settings) -> bool:
     if not s.pinecone_api_key:
-        _fail("PINECONE_API_KEY is empty (or set VECTOR_STORE=local to run without Pinecone)")
+        _fail("PINECONE_API_KEY is empty in .env")
         return False
     try:
-        from pinecone import Pinecone
+        from app.embeddings import PineconeEmbedder
+        from app.pinecone_client import pinecone_client
 
-        names = [i.name for i in Pinecone(api_key=s.pinecone_api_key).list_indexes()]
-        _ok(f"Pinecone key works. Indexes: {names or 'none yet'}")
+        dim = len(PineconeEmbedder(s).embed(["test"], "query")[0])
+        _ok(f"Pinecone embeddings work ({s.embedding_model}, {dim} dimensions)")
+        if s.vector_store == "local":
+            _ok(f"VECTOR_STORE=local ({s.local_index_path})")
+            return True
+        names = [i.name for i in pinecone_client(s).list_indexes()]
+        _ok(f"Pinecone database works. Indexes: {names or 'none yet'}")
         if s.pinecone_index not in names:
             print(f"        '{s.pinecone_index}' will be created by: python -m app.ingest")
         return True
@@ -59,7 +57,7 @@ def check_vector_store(s: Settings) -> bool:
 def main() -> int:
     print("\nChecking setup (keys are never printed)\n")
     s = get_settings()
-    results = [check_openai(s), check_vector_store(s)]
+    results = [check_groq(s), check_pinecone(s)]
     if all(results):
         print("\nAll good. Next: python -m app.ingest\n")
         return 0

@@ -19,6 +19,7 @@ from typing import Protocol
 import numpy as np
 
 from app.config import Settings
+from app.pinecone_client import pinecone_client
 
 
 @dataclass
@@ -94,12 +95,8 @@ class PineconeStore:
     name = "pinecone"
 
     def __init__(self, settings: Settings):
-        from pinecone import Pinecone  # imported here so offline tests don't need it
-
-        if not settings.pinecone_api_key:
-            raise RuntimeError("PINECONE_API_KEY is empty. Add it to .env or set VECTOR_STORE=local.")
         self.settings = settings
-        self.pc = Pinecone(api_key=settings.pinecone_api_key)
+        self.pc = pinecone_client(settings)
         self.namespace = settings.pinecone_namespace
         self._index = None
 

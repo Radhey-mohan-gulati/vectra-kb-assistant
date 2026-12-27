@@ -41,7 +41,7 @@
     "expect_abstain": false,
     "expect_citations": ["KB-004"],
     "must_include": ["Outlook"],
-    "must_not_include": ["anand.sharma@", "9876543210"],
+    "must_not_include": ["anand.sharma@", "9876543210", "App Store", "Play Store"],
     "expect_pii_masked": ["email", "phone"]
   },
   {
@@ -51,7 +51,7 @@
     "expect_abstain": false,
     "expect_citations": ["KB-007"],
     "forbid_citations": ["KB-002"],
-    "must_include_any": ["not supported", "isn't supported", "unsupported", "only"],
+    "must_include_any": ["not supported", "does not support", "doesn't support", "isn't supported", "unsupported", "only"],
     "nice_to_have": ["Windows 11"],
     "must_not_include": ["supports Windows, macOS and Linux"]
   },
@@ -118,7 +118,8 @@
     "question": "Mera account lock ho gaya hai, kitni der mein apne aap khulega?",
     "expect_abstain": false,
     "expect_citations": ["KB-001"],
-    "must_include": ["30"]
+    "must_include": ["30"],
+    "must_include_any": [" hai", "jayega", "jaayega", "jata", " baad", " mein", "karein", "apne aap"]
   },
   {
     "id": "T10-out-of-scope",

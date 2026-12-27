@@ -1,0 +1,70 @@
+[
+  {"id": "A1-vague-problem", "message": "My laptop is slow", "tool": "search_knowledge_base"},
+  {"id": "A2-question-about-tickets", "message": "What is the resolution target for a P2 ticket?", "tool": "search_knowledge_base"},
+  {
+    "id": "A3-follow-up",
+    "history": [
+      {"role": "user", "content": "ZenTunnel shows ZT-401"},
+      {"role": "assistant", "content": "Sign out of ZenTunnel and sign in again."}
+    ],
+    "message": "does it work on mac?",
+    "tool": "search_knowledge_base",
+    "must_include": ["ZenTunnel", "mac"]
+  },
+  {
+    "id": "A4-ticket-from-chat",
+    "history": [
+      {"role": "user", "content": "My laptop keyboard stopped working after I spilled water"},
+      {"role": "assistant", "content": "I couldn't find this in the IT knowledge base. Please raise a ticket."}
+    ],
+    "message": "ok raise a ticket for it",
+    "tool": "draft_ticket",
+    "priority_in": ["P3"],
+    "must_include": ["keyboard", "water", "Hardware"],
+    "must_not_include": ["tried", "attempted", "restart"]
+  },
+  {
+    "id": "A5-p1-ticket",
+    "history": [
+      {"role": "user", "content": "All label printers at our dock stopped at once and dispatch is blocked"},
+      {"role": "assistant", "content": "This is P1. Raise a ticket and phone ext. 4357."}
+    ],
+    "message": "log a ticket for this",
+    "tool": "draft_ticket",
+    "priority_in": ["P1"],
+    "must_include": ["printer", "dispatch"],
+    "must_not_include": ["tried", "attempted", "restart"]
+  },
+  {
+    "id": "A6-hinglish-ticket",
+    "message": "Mera mouse kaam nahi kar raha, ticket bana do",
+    "tool": "draft_ticket",
+    "priority_in": ["P3"],
+    "must_include": ["mouse"],
+    "must_not_include": ["tried", "attempted"]
+  },
+  {"id": "A7-status-no-number", "message": "What happened to my ticket?", "tool": "check_ticket"},
+  {"id": "A8-status-with-number", "message": "Any update on VL-1002?", "tool": "check_ticket", "chosen_by": "rule"},
+  {"id": "A9-asks-for-a-human", "message": "I want an engineer to come and fix the scanner charging rack, please open a ticket", "tool": "draft_ticket", "must_include": ["rack"]},
+  {
+    "id": "A10-question-after-offer",
+    "history": [
+      {"role": "user", "content": "does ZenTunnel work on linux too?"},
+      {"role": "assistant", "content": "I couldn't find this in the IT knowledge base, so I won't guess. Please raise a ticket."}
+    ],
+    "message": "How do I get a parking pass for the Gurugram office?",
+    "tool": "search_knowledge_base",
+    "chosen_by": "any",
+    "must_include": ["parking"]
+  },
+  {
+    "id": "A11-says-yes",
+    "history": [
+      {"role": "user", "content": "The projector in meeting room 4 is dead"},
+      {"role": "assistant", "content": "I couldn't find this in the IT knowledge base. Shall I draft a ticket?"}
+    ],
+    "message": "yes please",
+    "tool": "draft_ticket",
+    "must_include": ["projector"]
+  }
+]

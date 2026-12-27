@@ -8,7 +8,7 @@ What it does:
 2. Only articles with an allowed status (default: "current") are loaded.
    KB-002 (deprecated, replaced by KB-007) and KB-099 (unverified forum tips)
    are skipped, and the reason is printed.
-3. Splits the rest into chunks (step 2), turns them into vectors with OpenAI,
+3. Splits the rest into chunks (step 2), turns them into vectors with Pinecone,
    and upserts them with metadata (doc_id, title, section, status, date).
 4. Sync: any old vector that is no longer in the plan is deleted. So when an
    article gets retired, the next ingest removes it automatically.
@@ -109,10 +109,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         report = run_ingest(settings, store=None, embedder=None, dry_run=True)
     else:
-        from app.openai_client import OpenAIEmbedder
+        from app.embeddings import PineconeEmbedder
         from app.vector_store import get_vector_store
 
-        report = run_ingest(settings, get_vector_store(settings), OpenAIEmbedder(settings))
+        report = run_ingest(settings, get_vector_store(settings), PineconeEmbedder(settings))
     print_report(report, args.dry_run)
     return 0
 

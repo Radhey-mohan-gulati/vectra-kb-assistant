@@ -1,4 +1,4 @@
-"""Mask personal data before it is logged or sent to OpenAI.
+"""Mask personal data before it is logged, stored or sent to an AI model.
 
 Example: "I'm Anand Sharma (anand.sharma@vectralogistics.example, +91 9876543210)"
 becomes  "I'm [NAME] ([EMAIL], [PHONE])".

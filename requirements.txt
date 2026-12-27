@@ -1,7 +1,7 @@
 # Runtime dependencies (what the server needs)
-fastapi==0.165.0
-uvicorn==0.55.0
-openai==3.61.0
-pinecone==10.3.0
-pydantic-settings==2.16.3
-numpy==2.2.6
+fastapi==0.168.4
+uvicorn==0.58.0
+openai==3.76.1
+pinecone==11.1.0
+pydantic-settings==2.16.4
+numpy==2.4.6
